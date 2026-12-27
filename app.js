@@ -20,6 +20,15 @@
     catch { return initialState(); }
   }
   function save() { localStorage.setItem(APP_KEY, JSON.stringify(state)); }
+  // Tous les joueurs déjà vus : ceux des parties passées (plus récentes d'abord), puis ceux ajoutés à la main.
+  // Dédoublonnés sans tenir compte de la casse ; on garde la première orthographe rencontrée.
+  function knownPlayers() {
+    const seen = new Map();
+    const add = n => { const name = String(n ?? '').trim(); const k = name.toLowerCase(); if (name && !seen.has(k)) seen.set(k, name); };
+    state.history.forEach(h => (h.players || []).forEach(add));
+    state.players.forEach(add);
+    return [...seen.values()];
+  }
   function setScreen(screen) { state.screen = screen; save(); render(); }
   function esc(v='') { return String(v).replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c])); }
   function fmtDate(ts) { return new Intl.DateTimeFormat('fr-FR', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' }).format(new Date(ts)); }
@@ -64,7 +73,7 @@
     const a = state.active, g = games[a.game];
     return `<button class="back" data-action="home">← Jeux</button><h1 class="page-title">${g.emoji} ${g.name}</h1><p class="page-sub">Qui est autour de la table ? Sélectionne au moins 2 joueurs.</p>
       <div class="panel"><div class="add-player"><input id="new-player" class="field" placeholder="Ajouter un joueur" maxlength="20"><button data-action="add-player">+</button></div>
-      <div class="player-chips">${state.players.map(p=>`<button class="chip ${a.players.includes(p)?'selected':''}" data-player="${esc(p)}"><span class="dot"></span>${esc(p)}</button>`).join('')}</div>
+      <div class="player-chips">${knownPlayers().map(p=>`<button class="chip ${a.players.includes(p)?'selected':''}" data-player="${esc(p)}"><span class="dot"></span>${esc(p)}</button>`).join('')}</div>
       <p class="help">Les joueurs ajoutés restent mémorisés sur cet appareil.</p></div>
       <div class="bottom"><div class="bottom-inner"><button class="primary" data-action="start" ${a.players.length<2?'disabled':''}>Lancer la partie · ${a.players.length} joueurs</button></div></div>`;
   }
@@ -121,7 +130,9 @@
   }
 
   function addPlayer(){
-    const input=document.getElementById('new-player'); if(!input)return; const name=input.value.trim(); if(!name)return;
+    const input=document.getElementById('new-player'); if(!input)return; const typed=input.value.trim(); if(!typed)return;
+    // Si le nom existe déjà (même sans tenir compte de la casse), on réutilise l'orthographe enregistrée.
+    const name=knownPlayers().find(p=>p.toLowerCase()===typed.toLowerCase()) || typed;
     if(!state.players.some(p=>p.toLowerCase()===name.toLowerCase())) state.players.push(name);
     if(!state.active.players.some(p=>p.toLowerCase()===name.toLowerCase())) state.active.players.push(name);
     input.value=''; save(); render();
@@ -146,7 +157,9 @@
     if(!state.active.rounds.length && !confirm('Terminer sans aucune manche ?')) return;
     const list=ranking();
     const snapshot={ game:state.active.game, players:[...state.active.players], rounds:state.active.rounds.length, totals:totals(), winner:list[0]?.name||'', endedAt:Date.now() };
-    state.history.unshift(snapshot); state.history=state.history.slice(0,100); state.screen='result'; save(); render();
+    state.history.unshift(snapshot); state.history=state.history.slice(0,100);
+    state.players=knownPlayers(); // les joueurs de cette partie sont désormais réutilisables
+    state.screen='result'; save(); render();
   }
 
   render();
